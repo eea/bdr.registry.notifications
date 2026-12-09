@@ -1,6 +1,45 @@
 Changelog
 =========
 
+1.5.0 (2026-12-09)
+------------------
+* Security: the recipient list and the sending of a template are staff
+  only; only companies of the template's group can be notified, and a sent
+  template cannot be sent again
+* Security: escape the registry values (contact and company names) in the
+  recipient table, the e-mails and the preview; no more eval() for the
+  template parameters
+* Security: require SECRET_KEY outside DEBUG; Secure session and CSRF cookies
+  when DEBUG is off; /fetch/ refuses every request when NOTIFICATIONS_TOKEN is
+  not set; rate limit failed logins (per username); verify the frame TLS
+  certificate by default (FRAME_VERIFY_SSL) and time out its request
+  (FRAME_TIMEOUT); time out the side menu request
+* Upgrade to Python 3.15, Django 6.1 and the latest versions of all packages;
+  requires PostgreSQL 15 or later; docker/init.sql.example creates the database
+  owned by the application user (on PostgreSQL 15+ only the owner can create
+  tables in the public schema)
+* Replace the deprecated raven client with sentry-sdk, and raven.js with the
+  Sentry browser SDK (served with the static files, in both layouts)
+* jQuery 3.7.1, DataTables 1.13.11 and jQuery UI 1.14.2 served with the static
+  files instead of from external CDNs
+* Replace the end-of-life CKEditor 4 (django-ckeditor) with CKEditor 5
+  (django-ckeditor-5, self-hosted, GPL): same toolbar, the HTML of the
+  existing templates is kept (General HTML Support), no file uploads;
+  migration 0015 (no database change)
+* Migration 0014: history table indexes (django-simple-history) and the
+  default year of a cycle is the current year, not the server start year
+* Docker image: Docker Hardened Images (dhi.io) base, multi-stage build, runs
+  as a non-root user (uid 1000) with read-only code, can run with a read-only
+  root filesystem; gunicorn instead of uWSGI; no Postfix, netcat or build
+  tools in the image; /healthz health check; the "cronjob" command is
+  removed (the cron jobs use their own image)
+* Jenkins pipeline: build, tests, smoke test, Trivy scan, release of X.Y.Z
+  tags to Docker Hub; Dependabot updates for the Python requirements
+* Remove dead code (views/actions.py, scratch.py) and old CI configuration
+* Deploying this version: set SECRET_KEY, make the static files volume
+  writable by uid 1000
+  [dianaboiangiu]
+
 1.4.7 (2026-02-17)
 ------------------
 * Switch from alpine to slim
