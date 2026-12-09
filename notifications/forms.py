@@ -4,7 +4,7 @@ from django.core.mail import get_connection
 from django.core.validators import validate_email
 from django.db import transaction
 from django.forms import ModelChoiceField
-from django.utils.html import strip_tags
+from django.utils.html import escape, strip_tags
 
 from django_q.tasks import async_task
 
@@ -27,18 +27,37 @@ from .mail_send import send_mail
 
 
 def set_values_for_parameters(emailtemplate, person, company):
-    params = {}
-    for param, value in ACCEPTED_PARAMS.items():
-        if value:
-            params[param] = eval(value)
-        else:
-            params[param] = value
-    return params
+    """The values of the {PARAMETERS} of a template, as plain text."""
+    names = {"emailtemplate": emailtemplate, "person": person, "company": company}
+    return {param: get_value(path, names) for param, path in ACCEPTED_PARAMS.items()}
+
+
+def get_value(path, names):
+    """Follow a path such as "company.name" (ACCEPTED_PARAMS), without eval."""
+    if not path:
+        return path
+    if path.endswith(")"):  # a date with its format: x.y.strftime("...")
+        path, date_format = path[: -len('")')].split('.strftime("')
+        value = get_value(path, names)
+        return value.strftime(date_format) if value else ""
+    name, *attributes = path.split(".")
+    value = names[name]
+    for attribute in attributes:
+        value = getattr(value, attribute, None)
+    return value
+
+
+def html_parameters(params):
+    """The registry values come from company users: text, never HTML."""
+    return {
+        param: escape(value) if isinstance(value, str) else value
+        for param, value in params.items()
+    }
 
 
 def format_body(emailtemplate, person, company):
     params = set_values_for_parameters(emailtemplate, person, company)
-    email_body = emailtemplate.body_html.format(**params)
+    email_body = emailtemplate.body_html.format(**html_parameters(params))
     return email_body
 
 
@@ -93,7 +112,7 @@ def send_emails(sender, emailtemplate, companies=None, is_test=False, data=None)
             person = Person.objects.filter(name=data.get("contact")).first()
             values = set_values_for_parameters(emailtemplate, person, company)
             email = [data["email"].strip()]
-            body_html = emailtemplate.body_html.format(**values)
+            body_html = emailtemplate.body_html.format(**html_parameters(values))
             subject = emailtemplate.subject.format(**values)
             headers = get_email_headers(company.group)
             emails = [(subject, email, body_html, headers)]

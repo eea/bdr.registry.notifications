@@ -2,7 +2,7 @@ version: '2'
 
 services:
   postgres:
-    image: postgres:9-alpine
+    image: postgres:16-alpine
     container_name: not.db
     environment:
       TZ: Europe/Copenhagen
@@ -12,7 +12,10 @@ services:
     - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql
 
   app:
-    image: eeacms/bdr.registry.notifications:latest
+    build:
+      context: .
+      args:
+        REQFILE: requirements-dev.txt
     container_name: not.app
     ports:
     - "12301:12301"
@@ -27,7 +30,10 @@ services:
     - appdata:/var/local/bdr.registry.notifications/static
 
   async:
-    image: eeacms/bdr.registry.notifications:latest
+    build:
+      context: .
+      args:
+        REQFILE: requirements-dev.txt
     container_name: not.async
     depends_on:
     - app

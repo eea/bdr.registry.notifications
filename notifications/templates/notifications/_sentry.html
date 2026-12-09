@@ -1,0 +1,10 @@
+{% load static %}
+{% if sentry_public_id %}
+  <script src="{% static 'js/sentry.min.js' %}"></script>
+  <script>
+    Sentry.init({ dsn: '{{ sentry_public_id|escapejs }}' });
+    {% if request.user.is_authenticated %}
+      Sentry.setUser({ id: '{{ request.user.id }}' });
+    {% endif %}
+  </script>
+{% endif %}

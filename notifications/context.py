@@ -1,3 +1,4 @@
+import sentry_sdk
 from getenv import env
 
 
@@ -6,9 +7,8 @@ def use_sidemenu(request):
 
 
 def sentry(request):
-    sentry_id = ""
-    if hasattr(request, "sentry"):
-        sentry_id = request.sentry["id"]
+    # the id of the error being reported, for the 500 page's feedback dialog
+    sentry_id = sentry_sdk.last_event_id() or ""
     return {
         "sentry_id": sentry_id,
         "sentry_public_id": env("SENTRY_PUBLIC_DSN", ""),

@@ -6,23 +6,10 @@
 	<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
 	<title>{% block head_title %}{% endblock %}BDR Registry Notifications</title>
-	<!--[if lt IE 9]>
-		<script type="text/javascript" src="//html5shim.googlecode.com/svn/trunk/html5.js"></script>
-	<![endif]-->
 	<link rel="stylesheet" type="text/css" href="{% static 'css/style.css' %}" />
 	{% block head_extra %}{% endblock %}
-  {% if sentry_public_id %}
-    <script src="https://cdn.ravenjs.com/3.17.0/raven.min.js"
-            crossorigin="anonymous"></script>
-    <script>
-      Raven.config('{{ sentry_public_id }}').install();
-      Raven.setUserContext({
-        email: '{{ request.user.email }}',
-        username: '{{ request.user.username }}',
-        id: '{{ request.user.id }}',
-      })
-    </script>
-  {% endif %}
+  <script src="{% static 'js/jquery.min.js' %}"></script>
+  {% include "notifications/_sentry.html" %}
 </head>
 <body>
 

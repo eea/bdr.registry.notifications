@@ -4,7 +4,7 @@ from __future__ import unicode_literals
 from django.utils import timezone
 from django.db import models
 
-from ckeditor.fields import RichTextField
+from django_ckeditor_5.fields import CKEditor5Field
 from django.utils.functional import cached_property
 from simple_history.models import HistoricalRecords
 
@@ -152,13 +152,18 @@ class PersonCompany(models.Model):
         db_table = "notifications_person_company"
 
 
+def current_year():
+    # a callable: evaluated when a cycle is created, not when the server starts
+    return timezone.now().year
+
+
 class Cycle(models.Model):
     """Base class for a reporting cycle - this happens once per year."""
 
     class Meta:
         verbose_name_plural = "> Cycles"
 
-    year = models.PositiveSmallIntegerField(unique=True, default=timezone.now().year)
+    year = models.PositiveSmallIntegerField(unique=True, default=current_year)
     closing_date = models.DateField()
     history = HistoricalRecords()
 
@@ -208,7 +213,7 @@ class CycleEmailTemplate(models.Model):
         verbose_name_plural = "> Cycles email templates"
 
     subject = models.CharField(max_length=1024)
-    body_html = RichTextField(verbose_name="Body")
+    body_html = CKEditor5Field(verbose_name="Body")
     stage = models.ForeignKey(Stage, on_delete=models.CASCADE, related_name="templates")
     group = models.ForeignKey(
         CompaniesGroup, on_delete=models.CASCADE, related_name="templates"

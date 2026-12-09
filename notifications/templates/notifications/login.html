@@ -4,7 +4,9 @@
 
 {% block content %}
 
-{% if form.errors %}
+{% if form.rate_limited %}
+  <p>Too many failed login attempts. Please try again later.</p>
+{% elif form.errors %}
   <p>Your username and password didn't match. Please try again.</p>
 {% endif %}
 

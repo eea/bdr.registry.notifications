@@ -1,12 +1,12 @@
 from django.urls import include, path
-from django.contrib.auth import views as auth_views
 
 from . import views
+from .login import RateLimitedLoginView
 
 accounts_patterns = [
     path(
         "login/",
-        auth_views.LoginView.as_view(template_name="notifications/login.html"),
+        RateLimitedLoginView.as_view(),
         name="login",
     ),
     path("logout/", views.logout_view, name="logout"),
@@ -50,4 +50,5 @@ urlpatterns = [
     path("companies/", views.CompaniesView.as_view(), name="companies"),
     path("persons/", views.PersonsView.as_view(), name="persons"),
     path("crashme/", views.Crashme.as_view(), name="crashme"),
+    path("editor/upload/", views.editor_upload, name="editor_upload"),
 ]

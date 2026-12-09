@@ -19,6 +19,11 @@ Docker orchestration
 
 2. Install [Docker Compose](https://docs.docker.com/compose/).
 
+3. The image is built on a [Docker Hardened Image](https://docs.docker.com/dhi/)
+   (`dhi.io`): log in with a Docker Hub account that has access to them:
+
+        $ docker login dhi.io
+
 ## 3. Clone project
 
     $ git clone https://github.com/eea/bdr.registry.notifications
@@ -64,7 +69,7 @@ Start as service:
 
 or in debug mode:
 
-    $ python manage.py runserver 0.0.0.0:$APP_HTTP_PORT
+    $ python manage.py runserver 0.0.0.0:12301
 
 ## 6 Fetching data from BDR and ECR:
 
@@ -97,6 +102,34 @@ Check coverage:
 # Production
 
 The configuration for production deployment is detailed in the BDR/BDR-TEST stack.
+
+## Docker image
+
+The application runs as a non-root user (uid 1000) and its code is
+read-only. It can run with a read-only root filesystem: mount a tmpfs on
+`/tmp`, and a volume writable by uid 1000 on
+`/var/local/bdr.registry.notifications/static` (`STATIC_ROOT`), the static
+files served by the web server. A volume created from this image already has
+the right owner; an existing one needs a `chown -R 1000:1000` once (or can be
+deleted, its content is regenerated), otherwise the static files are not
+updated and a warning is logged.
+
+Required settings: `SECRET_KEY` and the `DATABASES_*` settings. At startup
+`DJANGO_MIGRATE=yes` runs the migrations, `DJANGO_COLLECT_STATIC=yes`
+updates the static files and `DJANGO_LOAD_FIXTURES=yes` loads the fixtures.
+
+Commands:
+
+* no command (or `web`): the web server (gunicorn) on `UWSGI_PORT` or
+  `APP_PORT` (12301), its health check is `/healthz`;
+* `qcluster`: the worker sending the e-mails, its health check is that Redis
+  (`REDIS_HOST`) answers;
+* `manage <command>`: a Django management command, e.g. `manage fetch_all`;
+* any other command, e.g. `bash`.
+
+Releases are built by Jenkins (`Jenkinsfile`): every branch and pull request
+is built, tested, smoke tested (`test/smoke.sh`) and scanned with Trivy; a
+`X.Y.Z` tag on master is also published to Docker Hub.
 
 
 Local development and deployment without Docker

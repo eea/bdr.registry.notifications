@@ -12,6 +12,8 @@ https://docs.djangoproject.com/en/1.11/ref/settings/
 
 import os
 import sys
+
+from django.core.exceptions import ImproperlyConfigured
 from getenv import env
 
 
@@ -23,11 +25,22 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # See https://docs.djangoproject.com/en/1.11/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = env("SECRET_KEY", "secret")
+SECRET_KEY = env("SECRET_KEY", "")
+DEBUG = env("DEBUG", False)
+if not SECRET_KEY:
+    # No default secret in production: a known key lets anyone forge sessions.
+    if DEBUG or "test" in sys.argv:
+        SECRET_KEY = "insecure-key-for-local-development-only"
+    else:
+        raise ImproperlyConfigured("The SECRET_KEY environment variable is not set.")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = env("DEBUG", False)
 DEBUG_TOOLBAR = env("DEBUG_TOOLBAR", False)
+
+# The session and CSRF cookies are only sent over HTTPS (the site is served
+# through a TLS proxy). Off with DEBUG, for local development over HTTP.
+SESSION_COOKIE_SECURE = env("SESSION_COOKIE_SECURE", not DEBUG)
+CSRF_COOKIE_SECURE = env("CSRF_COOKIE_SECURE", not DEBUG)
 ALLOWED_HOSTS = env("ALLOWED_HOSTS", ["localhost", "127.0.0.1"])
 ASYNC_EMAILS = True
 ALLOW_EDITING_COMPANIES = False
@@ -44,15 +57,15 @@ INSTALLED_APPS = [
     # custom
     "django_q",
     "frame",
-    "ckeditor",
+    "django_ckeditor_5",
     "simple_history",
-    "memoize",
     "notifications.apps.NotificationsConfig",
 ]
 
 MIDDLEWARE = [
+    "notifications.health.HealthCheckMiddleware",
     "frame.middleware.RequestMiddleware",
-    "frame.middleware.UserMiddleware",
+    "notifications.frame_middleware.UserMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -148,53 +161,62 @@ STATIC_ROOT = env("STATIC_ROOT", os.path.join(BASE_DIR, "static/"))
 
 STATIC_URL = env("STATIC_URL", "/static/")
 
-CKEDITOR_JQUERY_URL = "https://ajax.googleapis.com/ajax/libs/jquery/2.2.4/jquery.min.js"
-
-CKEDITOR_CONFIGS = {
+# The e-mail template editor (CKEditor 5, self-hosted: shipped with
+# django-ckeditor-5, used under the GPL license like this project). The
+# toolbar is the one the CKEditor 4 editor had. General HTML Support keeps the
+# HTML of the existing templates (styles, classes, attributes) as it is,
+# except event handler attributes.
+CKEDITOR_5_CONFIGS = {
     "default": {
-        "toolbar_bdr": [
-            [
-                "Format",
-                "Bold",
-                "Italic",
-                "Underline",
-                "-",
-                "Undo",
-                "Redo",
-                "RemoveFormat",
+        "toolbar": {
+            "items": [
+                "heading",
+                "|",
+                "bold",
+                "italic",
+                "underline",
+                "removeFormat",
+                "|",
+                "undo",
+                "redo",
+                "|",
+                "numberedList",
+                "bulletedList",
+                "|",
+                "outdent",
+                "indent",
+                "blockQuote",
+                "|",
+                "alignment",
+                "|",
+                "link",
+                "|",
+                "showBlocks",
+                "sourceEditing",
             ],
-            [
-                "NumberedList",
-                "BulletedList",
-                "-",
-                "Outdent",
-                "Indent",
-                "Blockquote",
-                "-",
-                "JustifyLeft",
-                "JustifyCenter",
-                "JustifyRight",
-                "JustifyBlock",
+            "shouldNotGroupWhenFull": True,
+        },
+        "htmlSupport": {
+            "allow": [
+                {"name": "/.*/", "attributes": True, "classes": True, "styles": True}
             ],
-            ["Link", "Unlink"],
-            ["Maximize", "ShowBlocks", "-", "Source"],
-        ],
-        "toolbar": "bdr",
-        "width": "100%",
+            "disallow": [{"name": "/.*/", "attributes": ["/^on.*/"]}],
+        },
     },
 }
+# No file uploads from the editor (images are linked, not uploaded): its
+# upload URL refuses every request.
+CK_EDITOR_5_UPLOAD_FILE_VIEW_NAME = "notifications:editor_upload"
 
-
-# Authentication
-# Keep ModelBackend around for per-user permissions and maybe a local
-# superuser.
 AUTHENTICATION_BACKENDS = (
     "django.contrib.auth.backends.ModelBackend",
     "frame.backends.FrameUserBackend",
 )
 
 FRAME_URL = env("FRAME_URL", "")
-FRAME_VERIFY_SSL = env("FRAME_VERIFY_SSL", False)
+# The frame response decides who is logged in: verify its certificate.
+FRAME_VERIFY_SSL = env("FRAME_VERIFY_SSL", True)
+FRAME_TIMEOUT = int(env("FRAME_TIMEOUT", 10))
 FRAME_COOKIES = env("FRAME_COOKIES", [])
 
 
@@ -246,8 +268,17 @@ CACHES = {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
         "TIMEOUT": 3000,
         "OPTIONS": {"MAX_ENTRIES": 150},
-    }
+    },
+    # Failed login counters, shared by the web server workers.
+    "ratelimit": {
+        "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+        "LOCATION": env("RATELIMIT_CACHE_DIR", "/tmp/notifications-ratelimit"),
+    },
 }
+
+# Failed logins allowed per username within RATELIMIT_WINDOW seconds.
+LOGIN_FAILURES_LIMIT = int(env("LOGIN_FAILURES_LIMIT", 10))
+RATELIMIT_WINDOW = int(env("RATELIMIT_WINDOW", 15 * 60))
 
 APP_REVERSE_PROXY = env("APP_REVERSE_PROXY", False)
 
@@ -311,15 +342,25 @@ Q_CLUSTER = {
     },
 }
 
-SILENCED_SYSTEM_CHECKS = ["ckeditor.W001",] # ignore ckeditor warnings
 
-if not DEBUG:
-    INSTALLED_APPS += [
-        "raven.contrib.django.raven_compat",
-    ]
-    RAVEN_CONFIG = {
-        "dsn": env("SENTRY_DSN"),
-    }
+# sentry-sdk replaces the deprecated raven client; the Django integration is
+# enabled automatically
+if env("SENTRY_DSN", ""):
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=env("SENTRY_DSN"),
+        # Keep personal data (contacts, form bodies, query params, SQL values)
+        # out of Sentry; headers and stack variables keep Sentry's denylist.
+        data_collection={
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "http_bodies": [],
+            "url_query_params": {"mode": "off"},
+            "database_query_data": False,
+            "stack_frame_variables": {"mode": "denylist"},
+        },
+    )
 
 # uncomment for using debug toolbar
 # if DEBUG_TOOLBAR:

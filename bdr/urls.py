@@ -17,6 +17,7 @@ Including another URLconf
 from django.conf import settings
 from django.urls import include, path
 from django.contrib import admin
+from django.contrib.staticfiles.urls import staticfiles_urlpatterns
 
 handler500 = "notifications.views.handler500"
 
@@ -25,6 +26,10 @@ urlpatterns = [
     path("", include("notifications.urls")),
 ]
 
+
+# Local development (DEBUG) only: in production the web server serves the
+# static files, staticfiles_urlpatterns() returns nothing without DEBUG.
+urlpatterns += staticfiles_urlpatterns()
 
 if settings.DEBUG_TOOLBAR:
     import debug_toolbar

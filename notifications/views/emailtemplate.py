@@ -4,19 +4,21 @@ import random
 from urllib.parse import urlencode
 
 from django.contrib.postgres.search import SearchVector
-from django.http import JsonResponse
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 from django.views import generic
 from django.core.exceptions import PermissionDenied
+from django.utils.html import escape
 
 from notifications import BDR_GROUP_CODES
 from notifications.forms import (
     CycleEmailTemplateEditForm,
     CycleEmailTemplateTestForm,
     CycleEmailTemplateTriggerForm,
+    html_parameters,
     set_values_for_parameters,
 )
 from notifications.models import Cycle
@@ -224,7 +226,10 @@ class CycleEmailTemplateTriggerDetail(CycleEmailTemplateBase, generic.TemplateVi
         )
 
 
-class CycleEmailTemplateTriggerSend(generic.detail.SingleObjectMixin, generic.FormView):
+class CycleEmailTemplateTriggerSend(
+    NotificationsBaseView, generic.detail.SingleObjectMixin, generic.FormView
+):
+    raise_exception = True
     template_name = "notifications/template/trigger.html"
     form_class = CycleEmailTemplateTriggerForm
     model = CycleEmailTemplate
@@ -234,14 +239,26 @@ class CycleEmailTemplateTriggerSend(generic.detail.SingleObjectMixin, generic.Fo
         return reverse("notifications:template:trigger", args=[self.kwargs["pk"]])
 
     def form_valid(self, form):
+        emailtemplate = self.get_object()
+        if emailtemplate.is_triggered:
+            raise PermissionDenied
+        try:
+            company_ids = [
+                int(pk) for pk in json.loads(self.request.POST["recipients"])
+            ]
+        except (TypeError, ValueError):
+            return HttpResponseBadRequest("Invalid recipients")
+        # only companies of the template's group
         companies = Company.objects.filter(
-            id__in=json.loads(self.request.POST["recipients"])
+            group=emailtemplate.group, id__in=company_ids
         )
-        form.send_emails(self.get_object(), companies)
+        form.send_emails(emailtemplate, companies)
         return super(CycleEmailTemplateTriggerSend, self).form_valid(form)
 
 
-class CycleEmailTemplateTrigger(View):
+class CycleEmailTemplateTrigger(NotificationsBaseView, View):
+    """Staff only, like the two views it dispatches to."""
+
     def get(self, request, *args, **kwargs):
         view = CycleEmailTemplateTriggerDetail.as_view()
         return view(request, *args, **kwargs)
@@ -254,7 +271,10 @@ class CycleEmailTemplateTrigger(View):
         return view(request, *args, **kwargs)
 
 
-class CycleEmailTemplateTriggerNotificationsJson(JSONResponseMixin, TemplateView):
+class CycleEmailTemplateTriggerNotificationsJson(
+    NotificationsBaseView, JSONResponseMixin, TemplateView
+):
+    raise_exception = True
     template_name = "notifications/template/json.html"
     http_method_names = [
         "post",
@@ -372,10 +392,15 @@ class CycleEmailTemplateTriggerNotificationsJson(JSONResponseMixin, TemplateView
         start = int(self.request.POST.get("start", 0))
         length = int(self.request.POST.get("length", 10))
 
+        # DataTables inserts the cells as HTML: the registry values are text.
+        rows = [
+            [escape(value) if isinstance(value, str) else value for value in row]
+            for row in companies[start : start + length]
+        ]
         return {
             "recordsTotal": len(companies),
             "recordsFiltered": len(companies),
-            "data": list(companies[start : start + length]),
+            "data": rows,
         }
 
     def post(self, request, *args, **kwargs):
@@ -424,7 +449,7 @@ class CycleEmailTemplateTest(CycleEmailTemplateBase, generic.FormView):
         # returns the formatted text
         params = set_values_for_parameters(template, person, company)
         body = template.body_html
-        template.body_html = body.format(**params)
+        template.body_html = body.format(**html_parameters(params))
         subject = template.subject
         template.subject = subject.format(**params)
         context["params"] = params

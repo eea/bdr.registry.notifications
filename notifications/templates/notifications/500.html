@@ -1,14 +1,10 @@
 <!DOCTYPE html>
 <html>
 <head>
-  {% if sentry_id %}
-    <script src="https://cdn.ravenjs.com/2.3.0/raven.min.js"></script>
+  {% if sentry_id and sentry_public_id %}
+    {% include "notifications/_sentry.html" %}
     <script>
-      Raven.showReportDialog({
-        eventId: '{{ sentry_id }}',
-        // use the public DSN (dont include your secret!)
-        dsn: '{{ sentry_public_id }}'
-      });
+      Sentry.showReportDialog({ eventId: '{{ sentry_id|escapejs }}' });
     </script>
   {% endif %}
 </head>
