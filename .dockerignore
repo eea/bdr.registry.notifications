@@ -20,3 +20,7 @@ db.sqlite3
 **/__pycache__
 *.pyc
 *.log
+
+# Jenkins workspace: the per-build docker login (DOCKER_CONFIG), it holds
+# the registry credentials and must never be copied into an image
+.docker/

@@ -50,20 +50,22 @@ wait_healthy() {
 trap cleanup EXIT
 
 docker network create "$NET" > /dev/null
-docker run -d --name "$DB" --network "$NET" \
+# Hosts are short network aliases: the container names hold the Jenkins build tag
+# and can be longer than a DNS label (63 characters), which does not resolve.
+docker run -d --name "$DB" --network "$NET" --network-alias db \
   -e POSTGRES_USER=bdr -e POSTGRES_PASSWORD=bdr -e POSTGRES_DB=notifications \
   "$POSTGRES_IMAGE" > /dev/null
-docker run -d --name "$REDIS" --network "$NET" "$REDIS_IMAGE" > /dev/null
+docker run -d --name "$REDIS" --network "$NET" --network-alias redis "$REDIS_IMAGE" > /dev/null
 
 ENV_FILE=$(mktemp)
 cat > "$ENV_FILE" << EOF_ENV
 SECRET_KEY=smoke-test-$$
 DATABASES_ENGINE=django.db.backends.postgresql
-DATABASES_HOST=$DB
+DATABASES_HOST=db
 DATABASES_NAME=notifications
 DATABASES_USER=bdr
 DATABASES_PASSWORD=bdr
-REDIS_HOST=$REDIS
+REDIS_HOST=redis
 NOTIFICATIONS_TOKEN=smoke-token-$$
 EOF_ENV
 
