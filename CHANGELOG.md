@@ -1,6 +1,16 @@
 Changelog
 =========
 
+1.5.1 (2026-12-17)
+------------------
+* Docker image: install the security updates over HTTPS (the Jenkins agents
+  get 403 Forbidden on plain HTTP to dhi.io); if the package repositories
+  cannot be reached the build goes on and the Trivy scan decides
+* Docker image: never copy the Jenkins docker login (.docker/) into the image
+* Smoke test: reach Postgres and Redis through short network aliases (the
+  Jenkins container names are longer than a DNS label)
+  [dianaboiangiu]
+
 1.5.0 (2026-12-09)
 ------------------
 * Security: the recipient list and the sending of a template are staff
