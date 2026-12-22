@@ -43,8 +43,13 @@ def sentry_csp_report_uri(dsn):
 def _has_nul(request):
     if "\x00" in request.path:
         return True
+    querydicts = [request.GET]
+    # only form posts: a multipart body (file upload) is not parsed here,
+    # before the authentication
+    if request.content_type == "application/x-www-form-urlencoded":
+        querydicts.append(request.POST)
     try:
-        for querydict in (request.GET, request.POST):
+        for querydict in querydicts:
             for key, values in querydict.lists():
                 if "\x00" in key or any("\x00" in value for value in values):
                     return True

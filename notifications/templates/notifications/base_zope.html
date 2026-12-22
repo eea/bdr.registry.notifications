@@ -62,9 +62,9 @@
       <div id="righttools">
         {% if user.is_anonymous %}
           {% if USE_ZOPE_LOGIN %}
-            <a id="loginlink" href="{{ BDR_SERVER_URL }}Login/ldap_login?came_from={{ request.get_full_path }}">{% trans "Login" %}</a>
+            <a id="loginlink" href="{{ BDR_SERVER_URL }}Login/ldap_login?came_from={{ request.get_full_path|urlencode:'' }}">{% trans "Login" %}</a>
           {% else %}
-            <a id="loginlink" href="{% url 'notifications:accounts:login' %}?next={{ request.get_full_path }}">{% trans "Login" %}</a>
+            <a id="loginlink" href="{% url 'notifications:accounts:login' %}?next={{ request.get_full_path|urlencode:'' }}">{% trans "Login" %}</a>
           {% endif %}
         {% else %}
           {% if USE_ZOPE_LOGIN %}

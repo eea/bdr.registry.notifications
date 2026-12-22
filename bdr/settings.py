@@ -375,7 +375,9 @@ ECR_DOMAINS = env("ECR_DOMAINS", "").split(",")
 
 DOUBLE_CHECK_COMPANIES = ["F-gases EU", "F-gases NONEU", "ODS"]
 EMAIL_SENDER = env("EMAIL_SENDER", "")
-BCC = [env("BCC", "")]
+# a copy of every notification; none when BCC is not set (an empty address
+# would be a recipient)
+BCC = [env("BCC")] if env("BCC", "") else []
 
 BASE_OTRS_EMAIL_HEADERS = {
     "X-OTRS-ArticleType": "email-internal",

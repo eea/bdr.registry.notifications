@@ -54,7 +54,12 @@ class SecurityHeadersTests(BaseTest):
         url = reverse("notifications:dashboard")
         self.assertEqual(self.client.get(url, {"q": "a\x00b"}).status_code, 400)
         self.assertEqual(self.client.get(url, {"a\x00": "b"}).status_code, 400)
-        self.assertEqual(self.client.post(url, {"q": "\x00"}).status_code, 400)
+        self.assertEqual(
+            self.client.post(
+                url, "q=%00", content_type="application/x-www-form-urlencoded"
+            ).status_code,
+            400,
+        )
         self.assertEqual(self.client.get(url + "%00").status_code, 400)
 
     def test_csrf_cookie_is_http_only(self):

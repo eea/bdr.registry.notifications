@@ -20,6 +20,8 @@ from notifications.forms import (
     CycleEmailTemplateTriggerForm,
     html_parameters,
     set_values_for_parameters,
+    subject_parameters,
+    template_format_error,
 )
 from notifications.models import Cycle
 
@@ -245,6 +247,16 @@ class CycleEmailTemplateTriggerSend(
         emailtemplate = self.get_object()
         if emailtemplate.is_triggered:
             raise PermissionDenied
+        error = template_format_error(emailtemplate.subject) or template_format_error(
+            emailtemplate.body_html
+        )
+        if error:
+            # nothing is sent: a template that cannot be filled in would stop
+            # halfway and stay "processing"
+            return HttpResponseBadRequest(
+                "The e-mail template cannot be sent, edit it first: " + error,
+                content_type="text/plain",
+            )
         try:
             company_ids = [
                 int(pk) for pk in json.loads(self.request.POST["recipients"])
@@ -450,13 +462,17 @@ class CycleEmailTemplateTest(CycleEmailTemplateBase, generic.FormView):
         context["company"] = company
         context["person"] = person
 
-        # TODO Create a function that takes param values, body_html and
-        # returns the formatted text
+        error = template_format_error(template.subject) or template_format_error(
+            template.body_html
+        )
+        if error:
+            context["info"] = "Edit the e-mail template first. " + error
+            return context
         params = set_values_for_parameters(template, person, company)
         body = template.body_html
         template.body_html = body.format(**html_parameters(params))
         subject = template.subject
-        template.subject = subject.format(**params)
+        template.subject = subject.format(**subject_parameters(params))
         context["params"] = params
         context["template"] = template
 
@@ -486,6 +502,11 @@ class CycleEmailTemplateTest(CycleEmailTemplateBase, generic.FormView):
 
     def form_valid(self, form):
         self.object = self.get_object()
+        error = template_format_error(self.object.subject) or template_format_error(
+            self.object.body_html
+        )
+        if error:
+            return HttpResponseBadRequest(error, content_type="text/plain")
         form.send_email(self.object)
         return super(CycleEmailTemplateTest, self).form_valid(form)
 

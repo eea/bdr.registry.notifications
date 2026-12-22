@@ -1,3 +1,5 @@
+import re
+
 from django import forms
 from django.conf import settings
 from django.core.mail import get_connection
@@ -55,6 +57,37 @@ def html_parameters(params):
     }
 
 
+# line breaks and other control characters: a subject is a single e-mail
+# header line, Django refuses the whole message otherwise
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]+")
+
+
+def subject_parameters(params):
+    """The registry values come from company users: one line of text."""
+    return {
+        param: (
+            _CONTROL_CHARS.sub(" ", value).strip() if isinstance(value, str) else value
+        )
+        for param, value in params.items()
+    }
+
+
+def template_format_error(text):
+    """Why the {PARAMETERS} of a subject or body cannot be filled in, or None.
+    The text itself is never changed: it is used exactly as written."""
+    hint = (
+        "Braces that are not a parameter, ex: in a <style> block, must be "
+        "doubled: {{ and }}."
+    )
+    try:
+        text.format(**{param: "" for param in ACCEPTED_PARAMS})
+    except KeyError as error:
+        return "Unknown parameter {{{}}}. {}".format(error.args[0], hint)
+    except (ValueError, IndexError, AttributeError) as error:
+        return "The text cannot be filled in ({}). {}".format(error, hint)
+    return None
+
+
 def format_body(emailtemplate, person, company):
     params = set_values_for_parameters(emailtemplate, person, company)
     email_body = emailtemplate.body_html.format(**html_parameters(params))
@@ -63,7 +96,7 @@ def format_body(emailtemplate, person, company):
 
 def format_subject(emailtemplate, person, company):
     params = set_values_for_parameters(emailtemplate, person, company)
-    subject = emailtemplate.subject.format(**params)
+    subject = emailtemplate.subject.format(**subject_parameters(params))
     return subject
 
 
@@ -113,7 +146,7 @@ def send_emails(sender, emailtemplate, companies=None, is_test=False, data=None)
             values = set_values_for_parameters(emailtemplate, person, company)
             email = [data["email"].strip()]
             body_html = emailtemplate.body_html.format(**html_parameters(values))
-            subject = emailtemplate.subject.format(**values)
+            subject = emailtemplate.subject.format(**subject_parameters(values))
             headers = get_email_headers(company.group)
             emails = [(subject, email, body_html, headers)]
             bcc = None
@@ -198,6 +231,22 @@ class CycleEmailTemplateEditForm(forms.ModelForm):
         super(CycleEmailTemplateEditForm, self).__init__(*args, **kwargs)
         self.fields["subject"].label = "Email subject"
         self.fields["body_html"].label = "Email body"
+
+    # the parameters must be fillable, or the test and the sending would fail;
+    # the text is saved exactly as written
+    def clean_subject(self):
+        subject = self.cleaned_data["subject"]
+        error = template_format_error(subject)
+        if error:
+            raise forms.ValidationError(error)
+        return subject
+
+    def clean_body_html(self):
+        body = self.cleaned_data["body_html"]
+        error = template_format_error(body)
+        if error:
+            raise forms.ValidationError(error)
+        return body
 
 
 class CycleEmailTemplateTestForm(forms.Form):

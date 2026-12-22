@@ -26,7 +26,19 @@ Changelog
 * Fix: the create_test_companies command (could not create the contacts)
 * Jenkins: flake8, black and the tests with coverage (test/run-tests.sh), and
   a SonarQube analysis with the coverage and the test results
-* sentry-sdk 3.1.0, redis 8.2.1
+* Fix: a company or contact name with a line break stopped the sending
+  (nobody got the e-mail, but every notification was recorded): the names
+  are put in the subject on one line
+* E-mail templates whose parameters cannot be filled in (unknown {PARAMETER},
+  single braces, ex: CSS) are refused when saved and are not sent or tested
+  (they used to fail halfway and stay "processing"); the text of a template
+  is never changed
+* The login links encode the current address (came_from/next could carry
+  extra parameters)
+* An unexpected answer of the frame (FRAME_URL) is treated like no answer
+  instead of failing every page
+* No empty BCC recipient when BCC is not set
+* sentry-sdk 3.1.0, redis 8.2.1, Sentry browser SDK 11.29.0
   [dianaboiangiu]
 
 1.5.1 (2026-12-17)
