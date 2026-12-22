@@ -93,10 +93,17 @@ Run tests:
 
     $ python manage.py test --settings=bdr.testsettings
 
-Check coverage:
+Check coverage (the configuration is in `setup.cfg`):
 
-    $ coverage run --source='.' ./manage.py test --settings=bdr.testsettings
-    $ coverage html -i
+    $ coverage run manage.py test --settings=bdr.testsettings
+    $ coverage report
+
+Lint: `flake8` and `black --check .` (also in `setup.cfg`).
+
+`test/run-tests.sh <test image>` runs the lint, the tests and the coverage in
+the image built with `REQFILE=requirements-dev.txt`, like Jenkins does, and
+writes `test-reports/coverage.xml` and `test-reports/tests/junit.xml` for
+SonarQube.
 
 
 # Production
@@ -105,18 +112,31 @@ The configuration for production deployment is detailed in the BDR/BDR-TEST stac
 
 ## Docker image
 
-The application runs as a non-root user (uid 1000) and its code is
-read-only. It can run with a read-only root filesystem: mount a tmpfs on
-`/tmp`, and a volume writable by uid 1000 on
+The application runs as a non-root user (uid/gid 10001, 1000 before 1.6.0)
+and its code is read-only. It can run with a read-only root filesystem: mount
+a tmpfs on `/tmp`, and a volume writable by uid 10001 on
 `/var/local/bdr.registry.notifications/static` (`STATIC_ROOT`), the static
 files served by the web server. A volume created from this image already has
-the right owner; an existing one needs a `chown -R 1000:1000` once (or can be
+the right owner; an existing one needs a `chown -R 10001:10001` once (or can be
 deleted, its content is regenerated), otherwise the static files are not
 updated and a warning is logged.
 
 Required settings: `SECRET_KEY` and the `DATABASES_*` settings. At startup
 `DJANGO_MIGRATE=yes` runs the migrations, `DJANGO_COLLECT_STATIC=yes`
 updates the static files and `DJANGO_LOAD_FIXTURES=yes` loads the fixtures.
+
+Security settings (environment):
+
+* `CSP_REPORT_ONLY=True`: send the Content-Security-Policy as
+  `Content-Security-Policy-Report-Only` (violations are reported, nothing is
+  blocked), ex: if the BDR side menu (`USE_SIDEMENU`) needs scripts from
+  another server. The reports go to `CSP_REPORT_URI`, by default the security
+  endpoint of `SENTRY_DSN`;
+* `CSP_EIONET_SERVERS`: the servers the Zope layout loads its scripts and
+  styles from (default `https://www.eionet.europa.eu` and
+  `https://bdr.eionet.europa.eu`);
+* `SESSION_COOKIE_AGE`: session lifetime in seconds (default 12 hours);
+* `SENTRY_ENVIRONMENT`: the Sentry environment (default `production`).
 
 Commands:
 
@@ -128,8 +148,10 @@ Commands:
 * any other command, e.g. `bash`.
 
 Releases are built by Jenkins (`Jenkinsfile`): every branch and pull request
-is built, tested, smoke tested (`test/smoke.sh`) and scanned with Trivy; a
-`X.Y.Z` tag on master is also published to Docker Hub.
+is built, linted and tested with coverage (`test/run-tests.sh`), smoke tested
+(`test/smoke.sh`), scanned with Trivy and analysed by SonarQube (project
+`bdr.registry.notifications`); a `X.Y.Z` tag on master is also published to
+Docker Hub.
 
 
 Local development and deployment without Docker

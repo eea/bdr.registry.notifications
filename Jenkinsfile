@@ -30,6 +30,9 @@ pipeline {
     SAFE_BUILD_TAG = "${env.BUILD_TAG.toLowerCase().replaceAll('[^a-z0-9_.-]', '-')}"
     GIT_NAME = "bdr.registry.notifications"
     DOCKERHUB_REPO = "eeacms/bdr.registry.notifications"
+    SONARQUBE_TAGS = "bdr.eionet.europa.eu"
+    // libraries copied into the static files: not our code, not analysed
+    SONAR_THIRD_PARTY = "notifications/static/js/jquery*.js,notifications/static/js/sentry.min.js,notifications/static/css/jquery*.css,notifications/static/css/dataTables*.css"
     // a release is a tag in this form: X.Y.Z, ex: 1.5.0
     TAG_PATTERN = '^[0-9]+[.][0-9]+[.][0-9]+$'
     // pinned, the scan results should not change because the scanner did
@@ -79,11 +82,9 @@ pipeline {
         expression { !env.TAG_NAME || env.TAG_NAME ==~ env.TAG_PATTERN }
       }
       steps {
-        // as the app runs: non-root, read-only root filesystem (the tests use an in-memory SQLite database)
-        sh '''
-          docker run --rm --name "$SAFE_BUILD_TAG-tests" --read-only --tmpfs /tmp --entrypoint sh "$TEST_IMAGE" -c \
-            'python manage.py test --settings=bdr.testsettings --noinput'
-        '''
+        // flake8, black and the Django tests with coverage, as the app runs: non-root, read-only root filesystem
+        // (the tests use an in-memory SQLite database). The reports go to test-reports/ for SonarQube.
+        sh '''TESTS_NAME="$SAFE_BUILD_TAG-tests" sh test/run-tests.sh "$TEST_IMAGE"'''
       }
     }
 
@@ -138,6 +139,33 @@ pipeline {
             error "Trivy found fixable HIGH or CRITICAL vulnerabilities in the image, see the list above"
           } else if (rc != 0) {
             unstable "Trivy could not scan the image (exit code ${rc})"
+          }
+        }
+      }
+    }
+
+    // Static analysis, with the coverage and the test results of the Tests stage. It does not block a release.
+    stage('Report to SonarQube') {
+      when {
+        expression { !env.TAG_NAME }
+      }
+      steps {
+        catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
+          script {
+            def scannerHome = tool 'SonarQubeScanner';
+            def nodeJS = tool 'NodeJS11';
+            withSonarQubeEnv('Sonarqube') {
+              // test-reports/ is written by test/run-tests.sh in the Tests stage
+              sh """export PATH=$PATH:${scannerHome}/bin:${nodeJS}/bin; sonar-scanner \
+                -Dsonar.projectKey="${GIT_NAME}" -Dsonar.projectName="${GIT_NAME}" -Dsonar.branch.name="${BRANCH_NAME}" \
+                -Dsonar.sources=notifications,bdr \
+                -Dsonar.exclusions=**/tests/**,**/migrations/**,${SONAR_THIRD_PARTY} \
+                -Dsonar.python.coverage.reportPaths=test-reports/coverage.xml \
+                -Dsonar.coverage.exclusions=**/static/**,**/templates/**,bdr/wsgi.py \
+                -Dsonar.python.xunit.reportPath=test-reports/tests/junit.xml \
+                -Dsonar.python.xunit.skipDetails=true"""
+              sh '''try=2; while [ \$try -gt 0 ]; do curl -s -XPOST -u "${SONAR_AUTH_TOKEN}:" "${SONAR_HOST_URL}api/project_tags/set?project=${GIT_NAME}-${BRANCH_NAME}&tags=${SONARQUBE_TAGS},${BRANCH_NAME}" > set_tags_result; if [ \$(grep -ic error set_tags_result ) -eq 0 ]; then try=0; else cat set_tags_result; echo "... Will retry"; sleep 60; try=\$(( \$try - 1 )); fi; done'''
+            }
           }
         }
       }

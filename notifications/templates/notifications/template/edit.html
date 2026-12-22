@@ -62,7 +62,7 @@
 {% endblock %}
 
 {% block footer_scripts %}
-  <script>
+  <script nonce="{{ csp_nonce }}">
     $('#use_old_template').click(function(event) {
       event.preventDefault();
       oldTemplate = "?old_template=" + $('#oldemailtemplates option:selected').val();

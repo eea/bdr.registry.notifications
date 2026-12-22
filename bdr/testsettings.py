@@ -23,3 +23,8 @@ CACHES["ratelimit"] = {
     "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
     "LOCATION": "ratelimit-tests",
 }
+
+# JUnit XML results, with --testrunner xmlrunner.extra.djangotestrunner.XMLTestRunner
+# (test/run-tests.sh, for Jenkins/SonarQube)
+TEST_OUTPUT_DIR = os.environ.get("TEST_OUTPUT_DIR", "/tmp/test-reports")
+TEST_OUTPUT_FILE_NAME = "junit.xml"

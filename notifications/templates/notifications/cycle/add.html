@@ -35,7 +35,7 @@
 {% endblock %}
 
 {% block footer_scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
     $( function() {
         $( ".datepicker" ).datepicker();
     });

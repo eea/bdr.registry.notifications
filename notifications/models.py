@@ -11,7 +11,6 @@ from simple_history.models import HistoricalRecords
 from notifications import ACCEPTED_PARAMS
 from .managers import GetOrNoneManager
 
-
 STAGE_INITIATED = 1
 STAGE_CLOSED = 6
 

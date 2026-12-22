@@ -3,7 +3,7 @@
 <head>
   {% if sentry_id and sentry_public_id %}
     {% include "notifications/_sentry.html" %}
-    <script>
+    <script nonce="{{ csp_nonce }}">
       Sentry.showReportDialog({ eventId: '{{ sentry_id|escapejs }}' });
     </script>
   {% endif %}

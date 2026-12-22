@@ -272,9 +272,7 @@ class SmallFixesTests(TestCase):
         frame = override_settings(
             FRAME_URL="https://frame.example/", FRAME_VERIFY_SSL=True, FRAME_TIMEOUT=10
         )
-        with frame, patch(
-            "notifications.frame_middleware.requests.get"
-        ) as get, patch(
+        with frame, patch("notifications.frame_middleware.requests.get") as get, patch(
             "notifications.frame_middleware.middleware.get_current_request",
             return_value=request,
         ):

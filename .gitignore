@@ -33,3 +33,6 @@ docker/app.env
 docker/init.sql
 docker/redis.env
 /.venv/
+
+# test/run-tests.sh reports
+test-reports/

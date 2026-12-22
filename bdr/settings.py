@@ -14,8 +14,11 @@ import os
 import sys
 
 from django.core.exceptions import ImproperlyConfigured
+from django.utils.csp import CSP
 from getenv import env
 
+from notifications.security import dsn_origin, sentry_csp_report_uri
+from notifications.sentry import init_sentry
 
 # Build paths inside the project like this: os.path.join(BASE_DIR, ...)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,6 +44,11 @@ DEBUG_TOOLBAR = env("DEBUG_TOOLBAR", False)
 # through a TLS proxy). Off with DEBUG, for local development over HTTP.
 SESSION_COOKIE_SECURE = env("SESSION_COOKIE_SECURE", not DEBUG)
 CSRF_COOKIE_SECURE = env("CSRF_COOKIE_SECURE", not DEBUG)
+# No script reads the CSRF cookie: the pages put the token in the forms.
+CSRF_COOKIE_HTTPONLY = True
+# Sessions end after SESSION_COOKIE_AGE seconds (default 12 hours), not two
+# weeks.
+SESSION_COOKIE_AGE = int(env("SESSION_COOKIE_AGE", 12 * 60 * 60))
 ALLOWED_HOSTS = env("ALLOWED_HOSTS", ["localhost", "127.0.0.1"])
 ASYNC_EMAILS = True
 ALLOW_EDITING_COMPANIES = False
@@ -64,6 +72,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "notifications.health.HealthCheckMiddleware",
+    "notifications.security.SecurityHeadersMiddleware",
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "frame.middleware.RequestMiddleware",
     "notifications.frame_middleware.UserMiddleware",
     "django.middleware.security.SecurityMiddleware",
@@ -90,6 +100,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "django.template.context_processors.csp",
                 # custom
                 "notifications.layout.layout_context_processor",
                 "notifications.context.debug",
@@ -126,7 +137,7 @@ DATABASES = {
 
 AUTH_PASSWORD_VALIDATORS = [
     {
-        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
+        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",  # noqa: E501
     },
     {
         "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
@@ -208,6 +219,10 @@ CKEDITOR_5_CONFIGS = {
 # upload URL refuses every request.
 CK_EDITOR_5_UPLOAD_FILE_VIEW_NAME = "notifications:editor_upload"
 
+# after the login form without a ?next= (the default /accounts/profile/ does
+# not exist)
+LOGIN_REDIRECT_URL = "notifications:dashboard"
+
 AUTHENTICATION_BACKENDS = (
     "django.contrib.auth.backends.ModelBackend",
     "frame.backends.FrameUserBackend",
@@ -220,6 +235,51 @@ FRAME_TIMEOUT = int(env("FRAME_TIMEOUT", 10))
 FRAME_COOKIES = env("FRAME_COOKIES", [])
 
 
+# Content-Security-Policy. The inline scripts of the pages carry the
+# request's nonce ({{ csp_nonce }}). The Zope layout loads pageops.js and the
+# Eionet styles from the Eionet servers. Styles may be inline: CKEditor 5,
+# jQuery UI and DataTables set them, and so do the e-mail templates shown in
+# the previews. Images can come from any HTTPS server (the e-mail templates
+# link them). CSP_REPORT_ONLY=True only reports the violations (to Sentry)
+# instead of blocking, ex: if the BDR side menu turns out to need more.
+EIONET_SERVERS = env(
+    "CSP_EIONET_SERVERS",
+    ["https://www.eionet.europa.eu", "https://bdr.eionet.europa.eu"],
+)
+_SENTRY_ORIGINS = [
+    origin
+    for origin in {
+        dsn_origin(env("SENTRY_DSN", "")),
+        dsn_origin(env("SENTRY_PUBLIC_DSN", "")),
+    }
+    if origin
+]
+_CSP = {
+    "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF, CSP.NONCE, *EIONET_SERVERS, *_SENTRY_ORIGINS],
+    "style-src": [CSP.SELF, CSP.UNSAFE_INLINE, *EIONET_SERVERS],
+    "img-src": [CSP.SELF, "data:", "https:"],
+    "font-src": [CSP.SELF, "data:", "https:"],
+    "connect-src": [CSP.SELF, *_SENTRY_ORIGINS],
+    "frame-src": [CSP.SELF, *_SENTRY_ORIGINS],
+    "frame-ancestors": [CSP.NONE],
+    "object-src": [CSP.NONE],
+    "base-uri": [CSP.SELF],
+    "form-action": [CSP.SELF],
+}
+_CSP_REPORT_URI = env(
+    "CSP_REPORT_URI", sentry_csp_report_uri(env("SENTRY_DSN", "")) or ""
+)
+if _CSP_REPORT_URI:
+    _CSP["report-uri"] = [_CSP_REPORT_URI]
+if env("CSP_REPORT_ONLY", False):
+    SECURE_CSP = {}
+    SECURE_CSP_REPORT_ONLY = _CSP
+else:
+    SECURE_CSP = _CSP
+    SECURE_CSP_REPORT_ONLY = {}
+
+
 # Logging
 
 LOGGING = {
@@ -227,7 +287,8 @@ LOGGING = {
     "disable_existing_loggers": False,
     "formatters": {
         "verbose": {
-            "format": "%(levelname)s %(asctime)s %(module)s %(process)d %(thread)d %(message)s"
+            "format": "%(levelname)s %(asctime)s %(module)s %(process)d %(thread)d "
+            "%(message)s"
         },
         "simple": {"format": "%(levelname)s %(message)s"},
     },
@@ -343,24 +404,9 @@ Q_CLUSTER = {
 }
 
 
-# sentry-sdk replaces the deprecated raven client; the Django integration is
-# enabled automatically
-if env("SENTRY_DSN", ""):
-    import sentry_sdk
-
-    sentry_sdk.init(
-        dsn=env("SENTRY_DSN"),
-        # Keep personal data (contacts, form bodies, query params, SQL values)
-        # out of Sentry; headers and stack variables keep Sentry's denylist.
-        data_collection={
-            "user_info": False,
-            "cookies": {"mode": "off"},
-            "http_bodies": [],
-            "url_query_params": {"mode": "off"},
-            "database_query_data": False,
-            "stack_frame_variables": {"mode": "denylist"},
-        },
-    )
+# sentry-sdk (the Django integration is enabled automatically), without
+# personal data: notifications/sentry.py
+init_sentry(env("SENTRY_DSN", ""), env("SENTRY_ENVIRONMENT", "production"))
 
 # uncomment for using debug toolbar
 # if DEBUG_TOOLBAR:

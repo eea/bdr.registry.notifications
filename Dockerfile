@@ -23,8 +23,8 @@ RUN pip install --no-cache-dir -r /tmp/req/$REQFILE \
 FROM ${PYTHON_IMAGE}
 LABEL maintainer="EEA: IDM2 C-TEAM <eea-edw-c-team-alerts@googlegroups.com>"
 
-ARG APP_UID=1000
-ARG APP_GID=1000
+ARG APP_UID=10001
+ARG APP_GID=10001
 
 ENV WORK_DIR=/var/local/bdr.registry.notifications \
     STATIC_ROOT=/var/local/bdr.registry.notifications/static \

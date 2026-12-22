@@ -53,15 +53,9 @@ class PersonAdmin(admin.ModelAdmin):
 class CycleAdmin(admin_simple_history.SimpleHistoryAdmin):
     exclude = ("year",)
     list_display = ("year", "closing_date")
+    # the e-mail templates are created with each stage (notification) of
+    # the cycle, like on the "Add reporting cycle" page
     ordering = ("-year",)
-
-    def save_model(self, request, obj, form, change):
-        """When a new reporting cycle is created, all the necessary
-        notifications are autmatically created.
-        """
-        super(CycleAdmin, self).save_model(request, obj, form, change)
-        if not change:
-            obj.create_cycle_templates()
 
 
 class CycleEmailTemplateAdmin(admin_simple_history.SimpleHistoryAdmin):

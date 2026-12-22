@@ -9,6 +9,7 @@
   <title>{% block head_title %}{% endblock %}{% trans 'BDR Registry Notifications' %}</title>
   <script src="https://www.eionet.europa.eu/styles/eionet2007/pageops.js" type="text/javascript"></script>
   <script src="{% static 'js/jquery.min.js' %}" type="text/javascript"></script>
+  <script src="{% static 'js/layout.js' %}" type="text/javascript"></script>
   {% include "notifications/_sentry.html" %}
   <link rel="stylesheet" media="print" href="https://www.eionet.europa.eu/styles/eionet2007/print.css" />
   <link rel="stylesheet" href="https://www.eionet.europa.eu/styles/eionet2007/screen.css" media="screen" title="Eionet 2007 style" />
@@ -69,11 +70,14 @@
           {% if USE_ZOPE_LOGIN %}
             <a id="logoutlink" href="{{ BDR_SERVER_URL }}Login/ldap_logout">{% trans "Logout" %} ({{ user.username }})</a>
           {% else %}
-            <a id="logoutlink" href="{% url 'notifications:accounts:logout' %}">{% trans "Logout" %} ({{ user.username }})</a>
+            <form class="logout-form" method="post" action="{% url 'notifications:accounts:logout' %}">
+              {% csrf_token %}
+              <button type="submit" id="logoutlink" class="link-button">{% trans "Logout" %} ({{ user.username }})</button>
+            </form>
           {% endif %}
         {% endif %}
-        <a id="printlink" title="{% trans 'Print this page' %}" href="javascript:this.print();"><span>{% trans "Print" %}</span></a>
-        <a id="fullscreenlink" href="javascript:toggleFullScreenMode()" title="{% trans 'Switch to/from full screen mode' %}"><span>{% trans "Switch to/from full screen mode" %}</span></a>
+        <a id="printlink" title="{% trans 'Print this page' %}" href="#"><span>{% trans "Print" %}</span></a>
+        <a id="fullscreenlink" href="#" title="{% trans 'Switch to/from full screen mode' %}"><span>{% trans "Switch to/from full screen mode" %}</span></a>
       </div>
     </div>
 

@@ -1,6 +1,34 @@
 Changelog
 =========
 
+1.6.0 (unreleased)
+------------------
+* Docker image: the app runs as uid/gid 10001 (was 1000): an existing static
+  files volume needs a `chown -R 10001:10001` once
+* Security: Content-Security-Policy (Django's own, with a nonce on the inline
+  scripts; CSP_REPORT_ONLY to only report), Permissions-Policy, pages not
+  stored by browsers (Cache-Control: no-store), 400 for a NUL character in a
+  request, the CSRF cookie is HttpOnly, sessions last 12 hours
+  (SESSION_COOKIE_AGE)
+* Security: logout is a POST (the toolbar button); a GET only asks for
+  confirmation. The print and full screen links no longer use javascript: URLs
+* Sentry: nested personal data (passwords, tokens, e-mail addresses) is
+  filtered from the events; SENTRY_ENVIRONMENT
+* The recipient table answers 400 to invalid paging/sorting parameters
+  instead of an error, and can show all rows; unknown templates are a 404;
+  a CSV filter file that is not UTF-8 is a 400
+* Fix: the test e-mail page crashed when the random company had no contacts;
+  reusing a template with an invalid id crashed
+* Fix: adding a reporting cycle in the admin crashed (the templates are
+  created with each stage, like on the "Add reporting cycle" page)
+* Fix: the login form without ?next= redirected to a missing page; the error
+  page (500) was never used
+* Fix: the create_test_companies command (could not create the contacts)
+* Jenkins: flake8, black and the tests with coverage (test/run-tests.sh), and
+  a SonarQube analysis with the coverage and the test results
+* sentry-sdk 3.1.0, redis 8.2.1
+  [dianaboiangiu]
+
 1.5.1 (2026-12-17)
 ------------------
 * Docker image: install the security updates over HTTPS (the Jenkins agents

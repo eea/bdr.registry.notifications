@@ -1,6 +1,6 @@
 import csv
 import json
-import random
+import secrets
 from urllib.parse import urlencode
 
 from django.contrib.postgres.search import SearchVector
@@ -109,15 +109,16 @@ class CycleEmailTemplateEdit(CycleEmailTemplateBase, generic.UpdateView):
     context_object_name = "template"
 
     def get_initial(self):
-        old_template_id = self.request.GET.get("old_template", None)
-        try:
-            old_template = CycleEmailTemplate.objects.get(id=old_template_id)
-            return {
-                "subject": old_template.subject,
-                "body_html": old_template.body_html,
-            }
-        except CycleEmailTemplate.DoesNotExist:
+        old_template_id = self.request.GET.get("old_template", "")
+        if not old_template_id.isdigit():
             return {}
+        old_template = CycleEmailTemplate.objects.filter(id=old_template_id).first()
+        if old_template is None:
+            return {}
+        return {
+            "subject": old_template.subject,
+            "body_html": old_template.body_html,
+        }
 
     def get_context_data(self, **kwargs):
         context = super(CycleEmailTemplateEdit, self).get_context_data(**kwargs)
@@ -214,16 +215,18 @@ class CycleEmailTemplateTriggerDetail(CycleEmailTemplateBase, generic.TemplateVi
         )
 
     def get(self, request, *args, **kwargs):
-        self.object = CycleEmailTemplate.objects.get(pk=kwargs["pk"])
+        self.object = get_object_or_404(CycleEmailTemplate, pk=kwargs["pk"])
         return render(
             request, self.template_name, context=self.get_context_data(**kwargs)
         )
 
     def post(self, request, *args, **kwargs):
-        self.object = CycleEmailTemplate.objects.get(pk=kwargs["pk"])
-        return render(
-            request, self.template_name, context=self.get_context_data(**kwargs)
-        )
+        self.object = get_object_or_404(CycleEmailTemplate, pk=kwargs["pk"])
+        try:
+            context = self.get_context_data(**kwargs)
+        except UnicodeDecodeError:
+            return HttpResponseBadRequest("The CSV file must be UTF-8 text.")
+        return render(request, self.template_name, context=context)
 
 
 class CycleEmailTemplateTriggerSend(
@@ -296,7 +299,7 @@ class CycleEmailTemplateTriggerNotificationsJson(
             qs = qs.filter(id__in=company_ids)
         return qs
 
-    def get_sort(self, order, direction):
+    def get_sort(self, column, direction):
         if self.object.group.code in BDR_GROUP_CODES:
             sorting = [
                 "external_id",
@@ -312,8 +315,19 @@ class CycleEmailTemplateTriggerNotificationsJson(
                 "personcompany__person__email",
             ]
         if direction == "desc":
-            return "-" + sorting[order]
-        return sorting[order]
+            return "-" + sorting[column]
+        return sorting[column]
+
+    def get_paging(self):
+        """The DataTables parameters, ValueError when they are not valid."""
+        column = int(self.request.POST.get("order[0][column]", 0))
+        if not 0 <= column <= 3:
+            raise ValueError("order[0][column]")
+        start = int(self.request.POST.get("start", 0))
+        length = int(self.request.POST.get("length", 10))
+        if start < 0 or length < -1:
+            raise ValueError("start/length")
+        return column, start, length
 
     def get_companies_ecr(self, companies, order):
         return (
@@ -324,14 +338,7 @@ class CycleEmailTemplateTriggerNotificationsJson(
                 "personcompany__person__name",
                 "personcompany__person__email",
             )
-            .extra(
-                select={
-                    "integer_external_id": "CAST(external_id AS INTEGER)",
-                    "lower_name": "lower(name)",
-                    "lower_personcompany__person__name": "personcompany__person__name",
-                    "lower_personcompany__person__email": "personcompany__person__email",
-                }
-            )
+            .extra(select={"integer_external_id": "CAST(external_id AS INTEGER)"})
             .order_by(order)
         )
 
@@ -344,30 +351,18 @@ class CycleEmailTemplateTriggerNotificationsJson(
                 "personcompany__person__name",
                 "personcompany__person__email",
             )
-            .extra(
-                select={
-                    "integer_external_id": "external_id",
-                    "lower_name": "lower(name)",
-                    "lower_personcompany__person__name": "personcompany__person__name",
-                    "lower_personcompany__person__email": "personcompany__person__email",
-                }
-            )
+            .extra(select={"integer_external_id": "external_id"})
             .order_by(order)
         )
 
     def get_data(self, context):
-        order = self.request.POST.get("order[0][column]")
+        column, start, length = context["paging"]
         direction = self.request.POST.get("order[0][dir]")
         search_value = self.request.POST.get("search[value]")
-        self.object = CycleEmailTemplate.objects.get(id=self.kwargs["pk"])
-        order = self.get_sort(int(order), direction)
+        order = self.get_sort(column, direction)
 
-        if self.object.is_triggered:
-            companies = (
-                Company.objects.filter(notifications__emailtemplate=self.object)
-                .all()
-                .prefetch_related("personcompany_set")
-            )
+        # the page sends the ids of the companies it lists (the notified ones
+        # once the template was sent)
         companies = self.get_recipient_companies(
             self.request.POST.getlist("filtered_companies[]", None)
         )
@@ -389,22 +384,27 @@ class CycleEmailTemplateTriggerNotificationsJson(
                 .filter(search__contains=search_value)
                 .distinct()
             )
-        start = int(self.request.POST.get("start", 0))
-        length = int(self.request.POST.get("length", 10))
-
+        total = companies.count()
+        # length -1: "All"
+        page = companies[start:] if length == -1 else companies[start : start + length]
         # DataTables inserts the cells as HTML: the registry values are text.
         rows = [
             [escape(value) if isinstance(value, str) else value for value in row]
-            for row in companies[start : start + length]
+            for row in page
         ]
         return {
-            "recordsTotal": len(companies),
-            "recordsFiltered": len(companies),
+            "recordsTotal": total,
+            "recordsFiltered": total,
             "data": rows,
         }
 
     def post(self, request, *args, **kwargs):
-        context = self.get_context_data(**kwargs)
+        self.object = get_object_or_404(CycleEmailTemplate, id=kwargs["pk"])
+        try:
+            paging = self.get_paging()
+        except ValueError:
+            return HttpResponseBadRequest("Invalid table parameters")
+        context = self.get_context_data(paging=paging, **kwargs)
         return self.render_to_response(context)
 
     def render_to_response(self, context, **response_kwargs):
@@ -439,9 +439,14 @@ class CycleEmailTemplateTest(CycleEmailTemplateBase, generic.FormView):
                     "The database does not provide any company for this obligation."
                 )
                 return context
-            length_active_users = len(company.active_users)
-            rand = random.randint(0, length_active_users - 1)
-            person = company.active_users[rand]
+            active_users = list(company.active_users)
+            if not active_users:
+                context["info"] = (
+                    "The randomly chosen company ({}) has no active contacts, "
+                    "please reload the page.".format(company.name)
+                )
+                return context
+            person = secrets.choice(active_users)
         context["company"] = company
         context["person"] = person
 

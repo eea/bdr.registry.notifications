@@ -24,7 +24,7 @@ fi
 
 # The static files are collected in the image. When STATIC_ROOT is a volume
 # shared with the web server, refresh it with this version's files (the volume
-# must be writable by the app user, uid 1000).
+# must be writable by the app user, uid 10001).
 if [ "x$DJANGO_COLLECT_STATIC" = "xyes" ]; then
   if ! python manage.py collectstatic --noinput -v 0; then
     echo "WARNING: could not update the static files in '$STATIC_ROOT'," \
